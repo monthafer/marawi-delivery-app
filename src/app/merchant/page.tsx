@@ -2,6 +2,18 @@
 
 import React, { useState } from "react";
 import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import {
   Check,
   ChefHat,
   DollarSign,
@@ -31,6 +43,7 @@ import {
   Textarea,
 } from "@/components/ui/primitives";
 import { StatusBadge } from "@/components/shared/StatusBadge";
+import { RoleAccessGuard } from "@/components/shared/RoleAccessGuard";
 
 type MerchantTab = "dashboard" | "orders" | "menu" | "settlements";
 
@@ -77,6 +90,66 @@ export default function MerchantPortalPage() {
     .filter((s) => s.status === "COMPLETED")
     .reduce((sum, s) => sum + s.netPayable, 0);
   const pendingSettlement = Math.max(0, netEarnings - settledTotal);
+
+  // Statistical charts data
+  const dailySalesData = (() => {
+    const map = new Map<
+      string,
+      { date: string; gross: number; net: number; commission: number; orders: number }
+    >();
+    for (const o of completedOrders) {
+      const dateKey = new Intl.DateTimeFormat("en-PH", {
+        timeZone: "Asia/Manila",
+        month: "short",
+        day: "numeric",
+      }).format(new Date(o.createdAt));
+      const cur = map.get(dateKey) ?? {
+        date: dateKey,
+        gross: 0,
+        net: 0,
+        commission: 0,
+        orders: 0,
+      };
+      cur.gross += o.foodSubtotal;
+      cur.net += o.merchantPayable;
+      cur.commission += o.platformCommission;
+      cur.orders += 1;
+      map.set(dateKey, cur);
+    }
+    return Array.from(map.values()).reverse();
+  })();
+
+  const topItemsData = (() => {
+    const itemMap = new Map<
+      string,
+      { name: string; qty: number; revenue: number }
+    >();
+    for (const o of myOrders) {
+      if (o.status === "CANCELLED" || o.status === "FAILED") continue;
+      for (const item of o.items) {
+        const cur = itemMap.get(item.name) ?? {
+          name: item.name,
+          qty: 0,
+          revenue: 0,
+        };
+        cur.qty += item.quantity;
+        cur.revenue += item.subtotal;
+        itemMap.set(item.name, cur);
+      }
+    }
+    return Array.from(itemMap.values()).sort((a, b) => b.revenue - a.revenue);
+  })();
+
+  const paymentBreakdown = (() => {
+    const cod = completedOrders.filter((o) => o.paymentMethod === "COD").length;
+    const gcash = completedOrders.filter(
+      (o) => o.paymentMethod === "GCASH_SIMULATED"
+    ).length;
+    return [
+      { name: "Cash on Delivery", value: cod, color: "#0f172a" },
+      { name: "GCash (Simulated)", value: gcash, color: "#ea580c" },
+    ].filter((x) => x.value > 0);
+  })();
 
   // Menu form state
   const [editingItem, setEditingItem] = useState<MenuItem | null>(null);
@@ -151,7 +224,8 @@ export default function MerchantPortalPage() {
   ];
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5">
+    <RoleAccessGuard requiredRole="merchant">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5">
       {/* Header & Merchant Switcher */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
@@ -613,6 +687,139 @@ export default function MerchantPortalPage() {
             </Card>
           </div>
 
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <Card className="lg:col-span-8">
+              <CardHeader>
+                <CardTitle>
+                  Daily Gross Sales vs. Net Merchant Earnings (₱)
+                </CardTitle>
+                <CardDescription>
+                  Delivered food revenue, platform commission, and net payout
+                  by day
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                {dailySalesData.length === 0 ? (
+                  <div className="py-12 text-center text-xs text-slate-500">
+                    No completed orders yet to chart.
+                  </div>
+                ) : (
+                  <div className="h-64 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={dailySalesData}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                        <XAxis dataKey="date" tick={{ fontSize: 11 }} />
+                        <YAxis tick={{ fontSize: 11 }} />
+                        <Tooltip />
+                        <Bar
+                          dataKey="gross"
+                          name="Gross Sales (₱)"
+                          fill="#0f172a"
+                          radius={[4, 4, 0, 0]}
+                        />
+                        <Bar
+                          dataKey="net"
+                          name="Net Earnings (₱)"
+                          fill="#16a34a"
+                          radius={[4, 4, 0, 0]}
+                        />
+                        <Bar
+                          dataKey="commission"
+                          name="Commission (₱)"
+                          fill="#ea580c"
+                          radius={[4, 4, 0, 0]}
+                        />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+
+            <Card className="lg:col-span-4">
+              <CardHeader>
+                <CardTitle>Payment Method Mix</CardTitle>
+                <CardDescription>
+                  Completed orders by payment channel
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                {paymentBreakdown.length === 0 ? (
+                  <div className="py-12 text-center text-xs text-slate-500">
+                    No completed orders yet.
+                  </div>
+                ) : (
+                  <div className="h-64 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <PieChart>
+                        <Pie
+                          data={paymentBreakdown}
+                          dataKey="value"
+                          nameKey="name"
+                          cx="50%"
+                          cy="50%"
+                          outerRadius={70}
+                          label={({ name, value }) => `${name} (${value})`}
+                        >
+                          {paymentBreakdown.map((entry) => (
+                            <Cell key={entry.name} fill={entry.color} />
+                          ))}
+                        </Pie>
+                        <Tooltip />
+                      </PieChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Top Selling Menu Items Table */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Top Selling Menu Items</CardTitle>
+              <CardDescription>
+                Ranked by gross item revenue (active &amp; completed orders)
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-slate-200 text-slate-500">
+                      <th className="py-2 pr-3">Menu Item</th>
+                      <th className="py-2 pr-3">Units Sold</th>
+                      <th className="py-2 text-right">Gross Revenue</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {topItemsData.map((row) => (
+                      <tr key={row.name}>
+                        <td className="py-2 pr-3 font-medium text-slate-900">
+                          {row.name}
+                        </td>
+                        <td className="py-2 pr-3">{row.qty}</td>
+                        <td className="py-2 text-right font-semibold text-slate-900">
+                          {formatPHP(row.revenue)}
+                        </td>
+                      </tr>
+                    ))}
+                    {topItemsData.length === 0 && (
+                      <tr>
+                        <td
+                          colSpan={3}
+                          className="py-4 text-center text-slate-500"
+                        >
+                          No item sales recorded yet.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </CardContent>
+          </Card>
+
           <Card>
             <CardHeader>
               <CardTitle>Delivered Order Earnings History</CardTitle>
@@ -659,6 +866,7 @@ export default function MerchantPortalPage() {
           </Card>
         </div>
       )}
-    </div>
+      </div>
+    </RoleAccessGuard>
   );
 }

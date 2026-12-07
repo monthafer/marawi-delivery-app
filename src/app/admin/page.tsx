@@ -12,6 +12,7 @@ import {
   Store,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { RoleAccessGuard } from "@/components/shared/RoleAccessGuard";
 import { AdminOverviewTab } from "@/components/admin/AdminOverviewTab";
 import {
   AdminDispatchTab,
@@ -56,7 +57,8 @@ export default function AdminDashboardPage() {
   const [activeTab, setActiveTab] = useState<AdminTab>("overview");
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5">
+    <RoleAccessGuard requiredRole="admin">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-slate-900">
@@ -100,6 +102,7 @@ export default function AdminDashboardPage() {
       {activeTab === "zones" && <AdminZonesTab />}
       {activeTab === "finance" && <AdminFinanceTab />}
       {activeTab === "reports" && <AdminReportsTab />}
-    </div>
+      </div>
+    </RoleAccessGuard>
   );
 }

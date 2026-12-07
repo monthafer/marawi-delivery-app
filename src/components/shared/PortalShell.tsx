@@ -6,27 +6,51 @@ import { usePathname } from "next/navigation";
 import {
   Bike,
   LayoutDashboard,
+  Lock,
   MapPin,
   PackageCheck,
+  Presentation,
   RotateCcw,
   ShoppingBag,
   Store,
 } from "lucide-react";
-import { usePlatform } from "@/context/PlatformContext";
+import { usePlatform, type AuthMode } from "@/context/PlatformContext";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/primitives";
 
 const NAV_LINKS = [
-  { href: "/", label: "Overview", icon: PackageCheck },
-  { href: "/customer", label: "Customer Portal", icon: ShoppingBag },
-  { href: "/merchant", label: "Merchant Portal", icon: Store },
-  { href: "/rider", label: "Rider Portal", icon: Bike },
-  { href: "/admin", label: "Admin Dashboard", icon: LayoutDashboard },
+  { href: "/", label: "Overview", icon: PackageCheck, role: "all" as const },
+  {
+    href: "/customer",
+    label: "Customer Portal",
+    icon: ShoppingBag,
+    role: "customer" as const,
+  },
+  {
+    href: "/merchant",
+    label: "Merchant Portal",
+    icon: Store,
+    role: "merchant" as const,
+  },
+  { href: "/rider", label: "Rider Portal", icon: Bike, role: "rider" as const },
+  {
+    href: "/admin",
+    label: "Admin Dashboard",
+    icon: LayoutDashboard,
+    role: "admin" as const,
+  },
 ];
 
 export function PortalShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { resetDemoData } = usePlatform();
+  const { resetDemoData, authMode, setAuthMode } = usePlatform();
+
+  const visibleLinks = NAV_LINKS.filter(
+    (item) =>
+      authMode === "presenter" ||
+      item.role === "all" ||
+      item.role === authMode
+  );
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
@@ -38,20 +62,44 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
             <strong className="text-white font-medium">
               Marawi Logistics
             </strong>{" "}
-            — Pilot Demonstration Prototype (Simulated Data • Currency: ₱ PHP •
+            — Pilot Demonstration Prototype (Simulated Data • ₱ PHP •
             Asia/Manila)
           </span>
         </div>
-        <button
-          onClick={() => {
-            resetDemoData();
-          }}
-          className="inline-flex items-center gap-1.5 text-slate-300 hover:text-white transition-colors cursor-pointer"
-          title="Restore original demonstration dataset"
-        >
-          <RotateCcw className="h-3 w-3" />
-          <span>Reset Demo Data</span>
-        </button>
+        <div className="flex items-center gap-3">
+          <div className="flex items-center gap-1.5">
+            {authMode === "presenter" ? (
+              <Presentation className="h-3.5 w-3.5 text-emerald-400" />
+            ) : (
+              <Lock className="h-3.5 w-3.5 text-amber-400" />
+            )}
+            <span className="text-[11px] text-slate-400 hidden sm:inline">
+              Access Mode:
+            </span>
+            <select
+              aria-label="Role Access Mode"
+              value={authMode}
+              onChange={(e) => setAuthMode(e.target.value as AuthMode)}
+              className="bg-slate-900 text-white border border-slate-700 rounded px-2 py-0.5 text-[11px] focus:outline-none focus:border-orange-500 cursor-pointer"
+            >
+              <option value="presenter">
+                Presenter Mode (All Portals)
+              </option>
+              <option value="customer">Customer Only (Locked)</option>
+              <option value="merchant">Merchant Only (Locked)</option>
+              <option value="rider">Rider Only (Locked)</option>
+              <option value="admin">Admin Only (Locked)</option>
+            </select>
+          </div>
+          <button
+            onClick={resetDemoData}
+            className="inline-flex items-center gap-1.5 text-slate-300 hover:text-white transition-colors cursor-pointer"
+            title="Restore original demonstration dataset"
+          >
+            <RotateCcw className="h-3 w-3" />
+            <span>Reset Demo Data</span>
+          </button>
+        </div>
       </div>
 
       {/* Primary Deep Navy Header */}
@@ -66,13 +114,15 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
                 Marawi Logistics
               </div>
               <div className="text-[10px] text-slate-400">
-                Hyperlocal Delivery Network
+                {authMode === "presenter"
+                  ? "Presenter Mode • All Portals"
+                  : `Role: ${authMode.toUpperCase()} Portal`}
               </div>
             </div>
           </Link>
 
           <nav className="hidden md:flex items-center gap-1">
-            {NAV_LINKS.map((item) => {
+            {visibleLinks.map((item) => {
               const Icon = item.icon;
               const active =
                 item.href === "/"
@@ -111,7 +161,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
 
         {/* Mobile Nav Strip */}
         <div className="md:hidden border-t border-slate-800 px-2 py-1.5 flex items-center gap-1 overflow-x-auto">
-          {NAV_LINKS.map((item) => {
+          {visibleLinks.map((item) => {
             const Icon = item.icon;
             const active =
               item.href === "/"
@@ -129,7 +179,11 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
                 )}
               >
                 <Icon className="h-3.5 w-3.5" />
-                <span>{item.label.replace(" Portal", "").replace(" Dashboard", "")}</span>
+                <span>
+                  {item.label
+                    .replace(" Portal", "")
+                    .replace(" Dashboard", "")}
+                </span>
               </Link>
             );
           })}

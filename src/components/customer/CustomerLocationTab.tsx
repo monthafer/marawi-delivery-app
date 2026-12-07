@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Footprints, MapPin, Plus } from "lucide-react";
+import { Footprints, MapPin, Plus, Trash2 } from "lucide-react";
 import { usePlatform } from "@/context/PlatformContext";
 import {
   formatAccessibility,
@@ -28,7 +28,7 @@ import {
 import { MarawiMap } from "@/components/map/MarawiMap";
 
 export function CustomerLocationTab() {
-  const { state, activeCustomerId, saveLocation } = usePlatform();
+  const { state, activeCustomerId, saveLocation, deleteLocation } = usePlatform();
   const myLocations = state.locations.filter(
     (l) => l.customerId === activeCustomerId
   );
@@ -167,7 +167,16 @@ export function CustomerLocationTab() {
                       {formatHandoffOption(loc.handoffPreference)}
                     </Badge>
                   </div>
-                  <div className="pt-1 flex justify-end">
+                  <div className="pt-1 flex justify-end gap-2">
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="text-red-600"
+                      onClick={() => deleteLocation(loc.id)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Remove
+                    </Button>
                     <Button
                       size="sm"
                       variant="outline"

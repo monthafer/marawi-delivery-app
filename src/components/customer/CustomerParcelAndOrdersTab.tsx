@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { CheckCircle2, Clock, Package, Truck } from "lucide-react";
+import { CheckCircle2, Clock, MapPin, Package, Truck } from "lucide-react";
 import { usePlatform } from "@/context/PlatformContext";
 import { DEMO_LOCAL_HUBS } from "@/data/demo-data";
 import { calculateDeliveryPricing } from "@/lib/finance";
@@ -33,8 +33,10 @@ import { StatusBadge } from "@/components/shared/StatusBadge";
 
 export function CustomerParcelTab({
   onOrderCreated,
+  onRequireLocation,
 }: {
   onOrderCreated: () => void;
+  onRequireLocation: () => void;
 }) {
   const { state, activeCustomerId, placeParcelOrder } = usePlatform();
   const myLocations = state.locations.filter(
@@ -69,6 +71,28 @@ export function CustomerParcelTab({
     : null;
   const serviceCharge = state.financialSettings.defaultServiceCharge;
   const estimatedTotal = (pricing?.totalDeliveryFee ?? 60) + serviceCharge;
+
+  if (myLocations.length === 0) {
+    return (
+      <Card className="max-w-xl mx-auto border-amber-300">
+        <CardContent className="p-6 text-center space-y-3">
+          <MapPin className="h-10 w-10 text-orange-600 mx-auto" />
+          <h3 className="text-base font-bold text-slate-900">
+            Save a Delivery Location First
+          </h3>
+          <p className="text-xs text-slate-600">
+            Before requesting a parcel or personal delivery, you must save at
+            least one Marawi landmark location profile so riders know where to
+            deliver.
+          </p>
+          <Button onClick={onRequireLocation}>
+            <MapPin className="h-4 w-4" />
+            Go to Saved Locations
+          </Button>
+        </CardContent>
+      </Card>
+    );
+  }
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();

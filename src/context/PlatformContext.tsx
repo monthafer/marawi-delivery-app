@@ -29,6 +29,7 @@ import type {
   PackageSize,
   PaymentMethod,
   PlatformState,
+  PortalRole,
   Rider,
   RiderLedger,
   ServiceType,
@@ -60,9 +61,13 @@ interface PlaceParcelOrderInput {
   specialInstructions?: string;
 }
 
+export type AuthMode = PortalRole | "presenter";
+
 interface PlatformContextValue {
   state: PlatformState;
   isHydrated: boolean;
+  authMode: AuthMode;
+  setAuthMode: (mode: AuthMode) => void;
   activeCustomerId: string;
   setActiveCustomerId: (id: string) => void;
   activeMerchantId: string;
@@ -84,6 +89,7 @@ interface PlatformContextValue {
   setOrderPrepTime: (orderId: string, minutes: number) => void;
   assignRider: (orderId: string, riderId: string, actor: string) => void;
   saveLocation: (loc: Omit<DeliveryLocation, "id"> & { id?: string }) => DeliveryLocation;
+  deleteLocation: (id: string) => void;
   updateCustomerProfile: (customer: Customer) => void;
   addMenuItem: (item: Omit<MenuItem, "id">) => void;
   updateMenuItem: (item: MenuItem) => void;
@@ -109,6 +115,7 @@ function makeId(prefix: string): string {
 export function PlatformProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<PlatformState>(() => createInitialDemoState());
   const [isHydrated, setIsHydrated] = useState(false);
+  const [authMode, setAuthModeState] = useState<AuthMode>("presenter");
 
   const [activeCustomerId, setActiveCustomerId] = useState("cust-1");
   const [activeMerchantId, setActiveMerchantId] = useState("merch-1");
@@ -121,11 +128,30 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       if (cancelled) return;
       const loaded = platformRepository.loadState();
       setState(loaded);
+      try {
+        const savedRole = window.localStorage.getItem("marawi_auth_mode_v1") as AuthMode | null;
+        if (savedRole && ["presenter", "customer", "merchant", "rider", "admin"].includes(savedRole)) {
+          setAuthModeState(savedRole);
+        }
+      } catch {
+        // Ignore storage errors
+      }
       setIsHydrated(true);
     });
     return () => {
       cancelled = true;
     };
+  }, []);
+
+  const setAuthMode = useCallback((mode: AuthMode) => {
+    setAuthModeState(mode);
+    if (typeof window !== "undefined") {
+      try {
+        window.localStorage.setItem("marawi_auth_mode_v1", mode);
+      } catch {
+        // Ignore storage errors
+      }
+    }
   }, []);
 
   const persist = useCallback((updater: (prev: PlatformState) => PlatformState) => {
@@ -582,6 +608,16 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
     [persist]
   );
 
+  const deleteLocation = useCallback(
+    (id: string) => {
+      persist((prev) => ({
+        ...prev,
+        locations: prev.locations.filter((l) => l.id !== id),
+      }));
+    },
+    [persist]
+  );
+
   const deleteMenuItem = useCallback(
     (id: string) => {
       persist((prev) => ({
@@ -749,6 +785,8 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
       value={{
         state,
         isHydrated,
+        authMode,
+        setAuthMode,
         activeCustomerId,
         setActiveCustomerId,
         activeMerchantId,
@@ -765,6 +803,7 @@ export function PlatformProvider({ children }: { children: React.ReactNode }) {
         setOrderPrepTime,
         assignRider,
         saveLocation,
+        deleteLocation,
         updateCustomerProfile,
         addMenuItem,
         updateMenuItem,

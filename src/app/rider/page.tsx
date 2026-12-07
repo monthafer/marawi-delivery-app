@@ -2,6 +2,15 @@
 
 import React, { useState } from "react";
 import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import {
   Bike,
   Car,
   CheckCircle2,
@@ -36,6 +45,7 @@ import {
   Select,
 } from "@/components/ui/primitives";
 import { StatusBadge } from "@/components/shared/StatusBadge";
+import { RoleAccessGuard } from "@/components/shared/RoleAccessGuard";
 import { MarawiMap } from "@/components/map/MarawiMap";
 
 type RiderTab = "dashboard" | "requests" | "active" | "ledger" | "profile";
@@ -78,6 +88,71 @@ export default function RiderPortalPage() {
     ? state.customers.find((c) => c.id === activeOrder.customerId)
     : undefined;
 
+  const avgCompPerDelivery =
+    completedOrders.length > 0 && cash
+      ? cash.earnings / completedOrders.length
+      : 0;
+  const totalDistanceKm = completedOrders.reduce(
+    (sum, o) => sum + o.delivery.estimatedDistanceKm,
+    0
+  );
+
+  const dailyEarningsData = (() => {
+    const map = new Map<
+      string,
+      { date: string; earnings: number; cod: number; deliveries: number }
+    >();
+    for (const o of completedOrders) {
+      const dateKey = new Intl.DateTimeFormat("en-PH", {
+        timeZone: "Asia/Manila",
+        month: "short",
+        day: "numeric",
+      }).format(new Date(o.updatedAt));
+      const cur = map.get(dateKey) ?? {
+        date: dateKey,
+        earnings: 0,
+        cod: 0,
+        deliveries: 0,
+      };
+      cur.earnings += o.riderCompensation;
+      if (o.paymentMethod === "COD" || o.paymentMethod === "CASH_AT_PICKUP") {
+        cur.cod += o.customerTotal;
+      }
+      cur.deliveries += 1;
+      map.set(dateKey, cur);
+    }
+    return Array.from(map.values()).reverse();
+  })();
+
+  const serviceBreakdown = (() => {
+    const food = completedOrders.filter(
+      (o) => o.serviceType === "FOOD_DELIVERY"
+    );
+    const parcel = completedOrders.filter(
+      (o) => o.serviceType === "PARCEL_DELIVERY"
+    );
+    const personal = completedOrders.filter(
+      (o) => o.serviceType === "PERSONAL_DELIVERY"
+    );
+    return [
+      {
+        type: "Food Delivery",
+        count: food.length,
+        earnings: food.reduce((s, o) => s + o.riderCompensation, 0),
+      },
+      {
+        type: "Parcel Delivery",
+        count: parcel.length,
+        earnings: parcel.reduce((s, o) => s + o.riderCompensation, 0),
+      },
+      {
+        type: "Personal Delivery",
+        count: personal.length,
+        earnings: personal.reduce((s, o) => s + o.riderCompensation, 0),
+      },
+    ];
+  })();
+
   const getNextStatusAction = (
     status: OrderStatus
   ): { next: OrderStatus; label: string } | null => {
@@ -106,7 +181,8 @@ export default function RiderPortalPage() {
   if (!rider || !cash) return null;
 
   return (
-    <div className="max-w-3xl mx-auto px-4 py-5 space-y-4">
+    <RoleAccessGuard requiredRole="rider">
+      <div className="max-w-3xl mx-auto px-4 py-5 space-y-4">
       {/* Mobile-First Rider Top Bar */}
       <Card className="bg-slate-900 text-white border-slate-800">
         <CardContent className="p-4 space-y-3">
@@ -480,6 +556,114 @@ export default function RiderPortalPage() {
       {/* 4. EARNINGS & CASH LEDGER */}
       {tab === "ledger" && (
         <div className="space-y-4">
+          {/* Performance & Earnings Summary */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <Card>
+              <CardContent className="p-3.5">
+                <div className="text-xs text-slate-500">Total Earnings</div>
+                <div className="text-lg font-bold text-emerald-700">
+                  {formatPHP(cash.earnings)}
+                </div>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-3.5">
+                <div className="text-xs text-slate-500">Avg / Delivery</div>
+                <div className="text-lg font-bold text-slate-900">
+                  {formatPHP(avgCompPerDelivery)}
+                </div>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-3.5">
+                <div className="text-xs text-slate-500">Completed Trips</div>
+                <div className="text-lg font-bold text-slate-900">
+                  {completedOrders.length}
+                </div>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-3.5">
+                <div className="text-xs text-slate-500">Est. Distance</div>
+                <div className="text-lg font-bold text-orange-600">
+                  {totalDistanceKm.toFixed(1)} km
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* Daily Earnings vs COD Chart */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Daily Compensation vs. COD Collected (₱)</CardTitle>
+              <CardDescription>
+                Visualizes your earned rider pay alongside cash handled per day
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              {dailyEarningsData.length === 0 ? (
+                <div className="py-10 text-center text-xs text-slate-500">
+                  Complete a delivery to see earnings charts.
+                </div>
+              ) : (
+                <div className="h-56 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={dailyEarningsData}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                      <XAxis dataKey="date" tick={{ fontSize: 11 }} />
+                      <YAxis tick={{ fontSize: 11 }} />
+                      <Tooltip />
+                      <Bar
+                        dataKey="earnings"
+                        name="Rider Earnings (₱)"
+                        fill="#16a34a"
+                        radius={[4, 4, 0, 0]}
+                      />
+                      <Bar
+                        dataKey="cod"
+                        name="COD Handled (₱)"
+                        fill="#0f172a"
+                        radius={[4, 4, 0, 0]}
+                      />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* Earnings by Service Type */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Earnings by Service Type</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 text-slate-500">
+                    <th className="py-2 pr-3">Service</th>
+                    <th className="py-2 pr-3">Deliveries</th>
+                    <th className="py-2 text-right">Compensation</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {serviceBreakdown.map((row) => (
+                    <tr key={row.type}>
+                      <td className="py-2 pr-3 font-medium text-slate-900">
+                        {row.type}
+                      </td>
+                      <td className="py-2 pr-3">{row.count}</td>
+                      <td className="py-2 text-right font-semibold text-emerald-700">
+                        {formatPHP(row.earnings)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </CardContent>
+          </Card>
+
+          {/* Cash Accountability */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <Card>
               <CardContent className="p-3.5">
@@ -623,6 +807,7 @@ export default function RiderPortalPage() {
           </CardContent>
         </Card>
       )}
-    </div>
+      </div>
+    </RoleAccessGuard>
   );
 }

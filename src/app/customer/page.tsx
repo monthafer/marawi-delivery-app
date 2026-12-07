@@ -2,12 +2,14 @@
 
 import React, { useMemo, useState } from "react";
 import {
+  ArrowLeft,
   CheckCircle2,
   Home,
   MapPin,
   Minus,
   Package,
   Plus,
+  Search,
   ShoppingBag,
   ShoppingCart,
   Store,
@@ -34,6 +36,7 @@ import {
   Textarea,
 } from "@/components/ui/primitives";
 import { StatusBadge } from "@/components/shared/StatusBadge";
+import { RoleAccessGuard } from "@/components/shared/RoleAccessGuard";
 import { CustomerLocationTab } from "@/components/customer/CustomerLocationTab";
 import {
   CustomerMyDeliveriesTab,
@@ -62,6 +65,12 @@ export default function CustomerPortalPage() {
   } = usePlatform();
 
   const [tab, setTab] = useState<CustomerTab>("home");
+  const [marketplaceView, setMarketplaceView] = useState<"directory" | "menu">(
+    "directory"
+  );
+  const [restaurantSearch, setRestaurantSearch] = useState("");
+  const [restaurantCuisine, setRestaurantCuisine] = useState("ALL");
+  const [restaurantPage, setRestaurantPage] = useState(1);
   const [selectedMerchantId, setSelectedMerchantId] = useState<string>(
     state.merchants[0]?.id ?? "merch-1"
   );
@@ -103,6 +112,41 @@ export default function CustomerPortalPage() {
   );
   const filteredMenu = merchantMenu.filter(
     (m) => categoryFilter === "ALL" || m.category === categoryFilter
+  );
+
+  // Scalable Restaurant Directory filtering & pagination
+  const activeMerchants = useMemo(
+    () => state.merchants.filter((m) => m.isActive),
+    [state.merchants]
+  );
+  const cuisineOptions = useMemo(
+    () => ["ALL", ...Array.from(new Set(activeMerchants.map((m) => m.category)))],
+    [activeMerchants]
+  );
+  const filteredMerchants = useMemo(() => {
+    const q = restaurantSearch.trim().toLowerCase();
+    return activeMerchants.filter((m) => {
+      if (restaurantCuisine !== "ALL" && m.category !== restaurantCuisine) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        m.name.toLowerCase().includes(q) ||
+        m.barangay.toLowerCase().includes(q) ||
+        m.category.toLowerCase().includes(q)
+      );
+    });
+  }, [activeMerchants, restaurantCuisine, restaurantSearch]);
+
+  const PAGE_SIZE = 6;
+  const totalRestaurantPages = Math.max(
+    1,
+    Math.ceil(filteredMerchants.length / PAGE_SIZE)
+  );
+  const safePage = Math.min(restaurantPage, totalRestaurantPages);
+  const pagedMerchants = filteredMerchants.slice(
+    (safePage - 1) * PAGE_SIZE,
+    safePage * PAGE_SIZE
   );
 
   const cartCount = cart.reduce((s, c) => s + c.quantity, 0);
@@ -178,7 +222,8 @@ export default function CustomerPortalPage() {
   ];
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5">
+    <RoleAccessGuard requiredRole="customer">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5">
       {/* Top Customer Switcher */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
@@ -348,6 +393,7 @@ export default function CustomerPortalPage() {
                         onClick={() => {
                           setSelectedMerchantId(m.id);
                           setCategoryFilter("ALL");
+                          setMarketplaceView("menu");
                           setTab("marketplace");
                         }}
                       >
@@ -440,125 +486,281 @@ export default function CustomerPortalPage() {
 
       {/* 2. FOOD MARKETPLACE */}
       {tab === "marketplace" && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <div className="lg:col-span-8 space-y-4">
-            {/* Restaurant Selector */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {state.merchants
-                .filter((m) => m.isActive)
-                .map((m) => (
-                  <button
-                    key={m.id}
-                    onClick={() => {
-                      setSelectedMerchantId(m.id);
-                      setCategoryFilter("ALL");
-                    }}
-                    className={cn(
-                      "text-left p-3.5 rounded-lg border transition-colors cursor-pointer",
-                      selectedMerchant?.id === m.id
-                        ? "border-orange-600 bg-orange-50/50"
-                        : "border-slate-200 bg-white hover:border-slate-300"
-                    )}
-                  >
-                    <div className="flex items-center gap-2 font-semibold text-sm text-slate-900">
-                      <Store className="h-4 w-4 text-orange-600" />
-                      <span>{m.name}</span>
-                    </div>
-                    <div className="text-xs text-slate-500 mt-1">
-                      {m.category}
-                    </div>
-                    <div className="text-[11px] text-slate-400 mt-0.5">
-                      {m.barangay} • ~{m.prepTimeMinutes}m prep
-                    </div>
-                  </button>
-                ))}
+        <div className="space-y-4">
+          {/* Mandatory Saved Location Banner */}
+          {myLocations.length === 0 ? (
+            <div className="p-3.5 rounded-lg bg-amber-50 border border-amber-300 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="flex items-center gap-2 text-amber-950">
+                <MapPin className="h-4 w-4 text-orange-600 shrink-0" />
+                <span>
+                  <strong>Delivery Location Required:</strong> Save at least one
+                  Marawi landmark location before checking out.
+                </span>
+              </div>
+              <Button size="sm" onClick={() => setTab("locations")}>
+                Save Location First
+              </Button>
             </div>
-
-            {/* Category Pills */}
-            <div className="flex items-center gap-2 flex-wrap">
-              {categories.map((cat) => (
-                <button
-                  key={cat}
-                  onClick={() => setCategoryFilter(cat)}
-                  className={cn(
-                    "px-3 py-1 rounded-md text-xs font-medium cursor-pointer border",
-                    categoryFilter === cat
-                      ? "bg-slate-900 text-white border-slate-900"
-                      : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
-                  )}
-                >
-                  {cat}
-                </button>
-              ))}
+          ) : (
+            <div className="p-2.5 rounded-lg bg-white border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 text-slate-700">
+                <MapPin className="h-3.5 w-3.5 text-orange-600 shrink-0" />
+                <span>
+                  Delivering to:{" "}
+                  <strong className="text-slate-900">
+                    {selectedLocation?.label}
+                  </strong>{" "}
+                  ({selectedLocation?.barangay})
+                </span>
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setTab("locations")}
+              >
+                Change / Add Location
+              </Button>
             </div>
+          )}
 
-            {/* Menu Items */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {filteredMenu.map((item) => {
-                const inCart = cart.find((c) => c.menuItem.id === item.id);
-                return (
-                  <Card key={item.id}>
-                    <CardContent className="p-4 flex flex-col justify-between h-full gap-3">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <div className="lg:col-span-8 space-y-4">
+              {marketplaceView === "directory" ? (
+                <Card>
+                  <CardHeader className="space-y-3">
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                       <div>
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="font-semibold text-sm text-slate-900">
-                            {item.name}
-                          </div>
-                          <Badge variant="neutral">{item.category}</Badge>
-                        </div>
-                        <p className="text-xs text-slate-500 mt-1">
-                          {item.description}
-                        </p>
+                        <CardTitle>
+                          Marawi Restaurants ({filteredMerchants.length})
+                        </CardTitle>
+                        <CardDescription>
+                          Search by name, barangay, or cuisine — built to scale
+                          as more local restaurants register.
+                        </CardDescription>
                       </div>
-                      <div className="flex items-center justify-between pt-2 border-t border-slate-100">
-                        <span className="text-sm font-bold text-slate-900">
-                          {formatPHP(item.price)}
+                    </div>
+                    <div className="flex flex-col sm:flex-row gap-2">
+                      <div className="relative flex-1">
+                        <Search className="h-3.5 w-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                        <Input
+                          value={restaurantSearch}
+                          onChange={(e) => {
+                            setRestaurantSearch(e.target.value);
+                            setRestaurantPage(1);
+                          }}
+                          placeholder="Search restaurant name or barangay..."
+                          className="pl-8"
+                        />
+                      </div>
+                      <Select
+                        value={restaurantCuisine}
+                        onChange={(e) => {
+                          setRestaurantCuisine(e.target.value);
+                          setRestaurantPage(1);
+                        }}
+                        className="sm:w-52"
+                      >
+                        {cuisineOptions.map((c) => (
+                          <option key={c} value={c}>
+                            {c === "ALL" ? "All Cuisines" : c}
+                          </option>
+                        ))}
+                      </Select>
+                    </div>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    {pagedMerchants.length === 0 ? (
+                      <div className="py-8 text-center text-xs text-slate-500">
+                        No restaurants match your search.
+                      </div>
+                    ) : (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {pagedMerchants.map((m) => (
+                          <div
+                            key={m.id}
+                            className="p-3.5 rounded-lg border border-slate-200 bg-white hover:border-orange-400 transition-colors flex flex-col justify-between gap-2.5"
+                          >
+                            <div>
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="flex items-center gap-2 font-semibold text-sm text-slate-900">
+                                  <Store className="h-4 w-4 text-orange-600 shrink-0" />
+                                  <span>{m.name}</span>
+                                </div>
+                                {m.isFeatured && (
+                                  <Badge variant="orange">Featured</Badge>
+                                )}
+                              </div>
+                              <div className="text-xs text-slate-500 mt-1">
+                                {m.category}
+                              </div>
+                              <div className="text-[11px] text-slate-400 mt-0.5">
+                                {m.barangay} • ~{m.prepTimeMinutes}m prep
+                              </div>
+                            </div>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="w-full"
+                              onClick={() => {
+                                setSelectedMerchantId(m.id);
+                                setCategoryFilter("ALL");
+                                setMarketplaceView("menu");
+                              }}
+                            >
+                              View Menu
+                            </Button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* Pagination Controls */}
+                    {totalRestaurantPages > 1 && (
+                      <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-xs">
+                        <span className="text-slate-500">
+                          Page {safePage} of {totalRestaurantPages} (
+                          {filteredMerchants.length} restaurants)
                         </span>
-                        {!item.available ? (
-                          <Badge variant="danger">Unavailable</Badge>
-                        ) : inCart ? (
-                          <div className="flex items-center gap-2">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() =>
-                                updateCartQuantity(
-                                  item.id,
-                                  inCart.quantity - 1
-                                )
-                              }
-                            >
-                              <Minus className="h-3 w-3" />
-                            </Button>
-                            <span className="text-xs font-semibold w-5 text-center">
-                              {inCart.quantity}
-                            </span>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() =>
-                                updateCartQuantity(
-                                  item.id,
-                                  inCart.quantity + 1
-                                )
-                              }
-                            >
-                              <Plus className="h-3 w-3" />
-                            </Button>
-                          </div>
-                        ) : (
-                          <Button size="sm" onClick={() => addToCart(item)}>
-                            <Plus className="h-3.5 w-3.5" />
-                            Add to Cart
+                        <div className="flex gap-2">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={safePage <= 1}
+                            onClick={() => setRestaurantPage(safePage - 1)}
+                          >
+                            Previous
                           </Button>
-                        )}
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={safePage >= totalRestaurantPages}
+                            onClick={() => setRestaurantPage(safePage + 1)}
+                          >
+                            Next
+                          </Button>
+                        </div>
                       </div>
-                    </CardContent>
-                  </Card>
-                );
-              })}
+                    )}
+                  </CardContent>
+                </Card>
+              ) : (
+                <>
+                  {/* Selected Restaurant Header */}
+                  <div className="p-3.5 rounded-lg bg-white border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setMarketplaceView("directory")}
+                      >
+                        <ArrowLeft className="h-3.5 w-3.5" />
+                        All Restaurants
+                      </Button>
+                      <div>
+                        <div className="text-sm font-bold text-slate-900">
+                          {selectedMerchant?.name}
+                        </div>
+                        <div className="text-xs text-slate-500">
+                          {selectedMerchant?.category} •{" "}
+                          {selectedMerchant?.barangay} • ~
+                          {selectedMerchant?.prepTimeMinutes}m prep
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Category Pills */}
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {categories.map((cat) => (
+                      <button
+                        key={cat}
+                        onClick={() => setCategoryFilter(cat)}
+                        className={cn(
+                          "px-3 py-1 rounded-md text-xs font-medium cursor-pointer border",
+                          categoryFilter === cat
+                            ? "bg-slate-900 text-white border-slate-900"
+                            : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
+                        )}
+                      >
+                        {cat}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Menu Items */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {filteredMenu.map((item) => {
+                      const inCart = cart.find(
+                        (c) => c.menuItem.id === item.id
+                      );
+                      return (
+                        <Card key={item.id}>
+                          <CardContent className="p-4 flex flex-col justify-between h-full gap-3">
+                            <div>
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="font-semibold text-sm text-slate-900">
+                                  {item.name}
+                                </div>
+                                <Badge variant="neutral">{item.category}</Badge>
+                              </div>
+                              <p className="text-xs text-slate-500 mt-1">
+                                {item.description}
+                              </p>
+                            </div>
+                            <div className="flex items-center justify-between pt-2 border-t border-slate-100">
+                              <span className="text-sm font-bold text-slate-900">
+                                {formatPHP(item.price)}
+                              </span>
+                              {!item.available ? (
+                                <Badge variant="danger">Unavailable</Badge>
+                              ) : inCart ? (
+                                <div className="flex items-center gap-2">
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() =>
+                                      updateCartQuantity(
+                                        item.id,
+                                        inCart.quantity - 1
+                                      )
+                                    }
+                                  >
+                                    <Minus className="h-3 w-3" />
+                                  </Button>
+                                  <span className="text-xs font-semibold w-5 text-center">
+                                    {inCart.quantity}
+                                  </span>
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() =>
+                                      updateCartQuantity(
+                                        item.id,
+                                        inCart.quantity + 1
+                                      )
+                                    }
+                                  >
+                                    <Plus className="h-3 w-3" />
+                                  </Button>
+                                </div>
+                              ) : (
+                                <Button
+                                  size="sm"
+                                  onClick={() => addToCart(item)}
+                                >
+                                  <Plus className="h-3.5 w-3.5" />
+                                  Add to Cart
+                                </Button>
+                              )}
+                            </div>
+                          </CardContent>
+                        </Card>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
             </div>
-          </div>
 
           {/* Sticky Cart Summary */}
           <Card className="lg:col-span-4 h-fit sticky top-20">
@@ -625,14 +827,18 @@ export default function CustomerPortalPage() {
                   <Button
                     className="w-full"
                     size="lg"
+                    disabled={myLocations.length === 0}
                     onClick={() => setTab("checkout")}
                   >
-                    Proceed to Checkout
+                    {myLocations.length === 0
+                      ? "Save Location to Checkout"
+                      : "Proceed to Checkout"}
                   </Button>
                 </>
               )}
             </CardContent>
           </Card>
+          </div>
         </div>
       )}
 
@@ -665,6 +871,23 @@ export default function CustomerPortalPage() {
                     Order More
                   </Button>
                 </div>
+              </CardContent>
+            </Card>
+          ) : myLocations.length === 0 ? (
+            <Card className="border-amber-300">
+              <CardContent className="p-8 text-center space-y-3">
+                <MapPin className="h-10 w-10 text-orange-600 mx-auto" />
+                <h3 className="text-base font-bold text-slate-900">
+                  Save a Delivery Location First
+                </h3>
+                <p className="text-xs text-slate-600">
+                  You must save at least one Marawi landmark location profile
+                  before placing an order.
+                </p>
+                <Button onClick={() => setTab("locations")}>
+                  <MapPin className="h-4 w-4" />
+                  Go to Saved Locations
+                </Button>
               </CardContent>
             </Card>
           ) : cart.length === 0 ? (
@@ -820,7 +1043,10 @@ export default function CustomerPortalPage() {
 
       {/* 4. PARCEL DELIVERY */}
       {tab === "parcel" && (
-        <CustomerParcelTab onOrderCreated={() => setTab("deliveries")} />
+        <CustomerParcelTab
+          onOrderCreated={() => setTab("deliveries")}
+          onRequireLocation={() => setTab("locations")}
+        />
       )}
 
       {/* 5. MY DELIVERIES */}
@@ -906,6 +1132,7 @@ export default function CustomerPortalPage() {
           </Card>
         </div>
       )}
-    </div>
+      </div>
+    </RoleAccessGuard>
   );
 }
